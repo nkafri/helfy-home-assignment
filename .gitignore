@@ -1,0 +1,9 @@
+node_modules/
+
+# Local AI tooling: used while building, not part of the project
+CLAUDE.md
+.claude/
+.specify/*
+!.specify/memory/
+.specify/memory/*
+!.specify/memory/constitution.md

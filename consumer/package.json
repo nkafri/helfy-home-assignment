@@ -1,0 +1,12 @@
+{
+  "name": "cdc-consumer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Consumes Debezium change events from Kafka, logs them as JSON, counts them for Prometheus",
+  "main": "src/index.js",
+  "scripts": { "start": "node src/index.js" },
+  "dependencies": {
+    "@confluentinc/kafka-javascript": "1.11.0",
+    "prom-client": "15.1.3"
+  }
+}
