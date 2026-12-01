@@ -95,6 +95,15 @@ async function main() {
     'topic.metadata.refresh.interval.ms': 10000,
   });
 
+  // Create every known table's series at 0 before the first event, so Prometheus scrapes
+  // the 0 and increase() counts the first change. Tables come from the existing topics.
+  const admin = kafka.admin();
+  await admin.connect();
+  for (const topic of await admin.listTopics()) {
+    if (TOPIC_PATTERN.test(topic)) ensureSeries(topic.split('.').pop());
+  }
+  await admin.disconnect();
+
   await consumer.connect();
   await consumer.subscribe({ topics: [TOPIC_PATTERN] });
   ready = true;

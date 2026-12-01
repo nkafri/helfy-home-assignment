@@ -15,7 +15,7 @@ datasources and one dashboard. Every technical choice is recorded in [research.m
 
 ## Technical Context
 
-**Language/Version**: Node.js 22 LTS (consumer); SQL (MySQL 8.4); shell (registration, load generator)
+**Language/Version**: Node.js 24 LTS (consumer); SQL (MySQL 8.4); shell (registration, load generator)
 
 **Primary Dependencies**: `@confluentinc/kafka-javascript`, `prom-client`
 
@@ -41,13 +41,13 @@ clean-run check from an empty state
 |---|---|
 | I. One command | Connector registered by `connector-init`; Grafana provisioned from files; schema and users from MySQL init scripts and env vars |
 | II. Everything as code | Every config file listed in the layout below lives in the repo |
-| III. Startup order | Healthcheck on every long-running service; `depends_on` with `service_healthy`, `service_completed_successfully` for `connector-init` |
+| III. Startup order | Healthcheck on every long-running service except Fluent Bit, whose distroless image has no shell to run one (its health endpoint is on :2020); nothing depends on it, because the consumer's logging driver is async; `depends_on` with `service_healthy`, `service_completed_successfully` for `connector-init` |
 | IV. Simple over clever | 10 services, each tied to a requirement; Kafka has no host port; load generator is a shell loop |
 | V. Structured and observable | Consumer logs single-line JSON and exposes `/metrics` on 65530 |
 | VI. Verify each layer | Build order and checks below |
 | VII. Local-only security | `.env` for credentials; Elasticsearch security off; README lists both |
 
-No exceptions.
+One exception, under Principle III: Fluent Bit has no healthcheck (see above).
 
 ## Services
 
@@ -57,12 +57,12 @@ No exceptions.
 | kafka | `apache/kafka:4.3.2` | none (internal only) | – |
 | connect | `quay.io/debezium/connect:3.7.1.Final` | 8083 | kafka, mysql |
 | connector-init | `curlimages/curl` | – | connect |
-| consumer | built from `consumer/` | 65530 | kafka, fluent-bit, connector-init (completed) |
+| consumer | built from `consumer/` | 65530 | kafka, connector-init (completed) |
 | loadgen | `mysql:8.4.13` running `loadgen.sh` | – | connector-init (completed) |
 | elasticsearch | `elasticsearch:8.19.26` | 9200 | – |
-| fluent-bit | `fluent/fluent-bit:5.1.5` | 24224 | elasticsearch |
-| prometheus | `prom/prometheus:v3.15.1` | 9090 | consumer |
-| grafana | `grafana/grafana:13.2.7` | 3000 | elasticsearch, prometheus |
+| fluent-bit | `fluent/fluent-bit:5.1.5` | 24224, 2020 | elasticsearch |
+| prometheus | `prom/prometheus:v3.15.1` | 9090 | – (monitoring must not depend on what it monitors) |
+| grafana | `grafana/grafana:13.2.7` | 3000 | – (stays up to show broken datasources) |
 
 Kafka has no host port: everything that talks to it runs inside the compose network, so one
 internal listener is enough and `advertised.listeners` has a single value.
@@ -80,7 +80,7 @@ internal listener is enough and `advertised.listeners` has a single value.
   insert/update/delete/snapshot; skips null-value tombstones; pre-initialises the counter at 0
   for every known table × operation; counter `cdc_events_total{table, operation}`.
 - **Pie chart query**: `sum by (operation) (increase(cdc_events_total{operation!="snapshot"}[1h]))`.
-- **Logs**: consumer uses Docker's `fluentd` driver with `fluentd-async: "true"`; Fluent Bit
+- **Logs**: consumer uses Docker's `fluentd` driver with `fluentd-async: "true"`, sending to `localhost:24224` because the driver runs in the Docker daemon on the host, outside the compose network; Fluent Bit
   writes to index `cdc-events` with `Suppress_Type_Name On`.
 
 ## Project Structure
