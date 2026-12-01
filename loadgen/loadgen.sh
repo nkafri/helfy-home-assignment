@@ -6,6 +6,10 @@ set -euo pipefail
 export MYSQL_PWD="$MYSQL_PASSWORD"   # read by the mysql client; keeps the password off the command line
 INTERVAL="${LOADGEN_INTERVAL:-5}"
 
+# Give Prometheus two scrapes to see every counter at 0 first; increase() cannot count
+# changes that happen before a series' first scrape.
+sleep "${LOADGEN_STARTUP_DELAY:-30}"
+
 sql() { mysql -h mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "$1"; }
 
 while true; do
