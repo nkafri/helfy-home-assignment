@@ -1,22 +1,18 @@
 # Helfy CDC Ecosystem
 
-Every insert, update and delete in a MySQL database is captured with Debezium, published to
-Kafka, processed by a Node.js consumer, and shown in Grafana from two sources: the raw events
-from Elasticsearch and per-operation counts from Prometheus.
+Changes in a MySQL database are captured with Debezium, sent through Kafka to a Node.js consumer,
+and shown in Grafana: the raw events from Elasticsearch, and counts per operation from Prometheus.
 
 ## Run
 
     docker-compose up
 
-`docker compose up` works the same. The first run downloads the images; after that the stack is
-healthy in about a minute. A load generator starts making changes 30 seconds later, so the
-dashboards fill on their own.
+`docker compose up` works too. The first run downloads the images; after that the stack is up in
+about a minute. A load generator starts making changes after 30 seconds, so the dashboards fill
+on their own.
 
-Requirements: Docker with Compose and about 6 GB of free memory. The host ports (3000, 3306,
-8083, 9090, 9200, 2020, 24224, 65530) are set in `.env`; if one is already in use on your
-machine, change it there.
-
-To start again from empty: `docker compose down -v`, then `docker-compose up`.
+Needs Docker with Compose and about 6 GB of free memory. Host ports are set in `.env`; if one is
+already taken on your machine, change it there. To start over from empty: `docker compose down -v`.
 
 ## Where to look
 
@@ -64,81 +60,31 @@ Inserts, updates and deletes one customer, then follows that row's id through ev
 Kafka, the consumer's counters, Elasticsearch, Prometheus and Grafana. Prints PASS or FAIL
 per layer and exits 1 if any check fails.
 
-## How each requirement is met
+## Decisions
 
-| Requirement | Where |
-|---|---|
-| MySQL 8 in Docker, tables and default user on first start | `mysql/init/`; the default user comes from `MYSQL_USER` / `MYSQL_PASSWORD` in `.env` |
-| Kafka in Docker | `kafka` service, KRaft mode, no ZooKeeper |
-| Debezium on Kafka Connect, registered with no manual step | `connect` service; `connector-init` sends `connect/mysql-cdc.json` with an idempotent `PUT` |
-| Consumer logs structured JSON | `consumer/src/index.js`, one JSON line per event |
-| Prometheus counter by table and operation on :65530 | `cdc_events_total{table, operation}` |
-| Elasticsearch, a log collector, Prometheus, Grafana | `elasticsearch`, `fluent-bit`, `prometheus`, `grafana` services |
-| Provisioned dashboard: raw events from Elasticsearch | `grafana/dashboards/cdc.json`: table of recent events and a logs panel with each event's full before/after |
-| Provisioned pie: last-hour changes by operation, from Prometheus | `sum by (operation) (increase(cdc_events_total{operation!="snapshot"}[1h]))` |
-| One command | `docker-compose up` |
+The reasoning and the alternatives I considered are in
+[specs/001-cdc-pipeline/research.md](specs/001-cdc-pipeline/research.md). The main ones:
 
-## Design decisions
+- Kafka 4.3 in KRaft mode, since ZooKeeper was removed in Kafka 4.0
+- The connector is registered by a one-shot container with an idempotent `PUT`
+- Plain JSON messages, no Schema Registry
+- Fluent Bit as the log collector, fed by Docker's fluentd logging driver
+- Snapshot reads are counted as `snapshot` and kept out of the pie, because reading existing
+  rows at startup isn't a change
 
-The reasoning and the alternatives for each choice are in
-[specs/001-cdc-pipeline/research.md](specs/001-cdc-pipeline/research.md). In short:
+## Not production-ready
 
-- **Kafka 4.3 in KRaft mode**, official image: ZooKeeper was removed in Kafka 4.0.
-- **Debezium's own Connect image**: maintained by the Debezium project; Connect runs only the
-  registered connector.
-- **One-shot `connector-init` container with `PUT`**: a failed registration is visible, and
-  restarts are safe.
-- **JSON without embedded schemas**: readable while debugging, no Schema Registry needed.
-- **`@confluentinc/kafka-javascript`**: maintained, with a kafkajs-style API.
-- **Fluent Bit via Docker's fluentd logging driver**: lightweight, ships only the consumer's logs.
-- **Elasticsearch 8.19**: the version the collector and Grafana integrations are most proven on.
-- **Table-agnostic pipeline**: the connector captures the whole `shop` database and the consumer
-  subscribes by pattern, so adding a table needs only SQL.
-- **Snapshot reads are counted under `snapshot`** and left out of the pie: reading existing rows
-  at startup is not a change.
+- Passwords sit in a committed `.env`, Elasticsearch has security off, and Grafana allows
+  anonymous viewing.
+- One Kafka broker and one Elasticsearch node, with no replication.
+- Delivery is at-least-once: if the consumer crashes, a few events can be counted twice.
+- The pie comes from Prometheus samples, so it's a close estimate; Elasticsearch has the exact list.
+- Fluent Bit has no healthcheck, because its image has no shell to run one.
 
-The project's principles are in [.specify/memory/constitution.md](.specify/memory/constitution.md).
-
-## Local-only shortcuts
-
-This is a local demonstration. These choices would change in production:
-
-| Here | In production |
-|---|---|
-| Passwords in a committed `.env` | A secret store (Vault, a cloud secret manager), nothing in git |
-| Elasticsearch security off, no TLS anywhere | Authentication and TLS on Elasticsearch, Kafka and MySQL |
-| Grafana anonymous viewer | SSO login |
-| One Kafka broker, replication factor 1 | Three or more brokers, replication factor 3 |
-| Single Elasticsearch node | A cluster with replicas, and an index template defining the mapping |
-
-## Limitations
-
-- **At-least-once delivery.** Offsets are committed every few seconds; if the consumer crashes
-  between commits, those events are processed again and counted twice. A clean stop commits first.
-- **Prometheus samples, it does not log.** A change made before a counter's first scrape is not
-  visible to `increase()`. Elasticsearch holds the exact list; Prometheus holds the trend.
-- **`latency_ms` has one-second precision**, because the MySQL binlog records whole seconds.
-- **Fluent Bit has no healthcheck**: its image is distroless, with no shell to run one. Its health
-  endpoint is at http://localhost:2020/api/v1/health. Nothing depends on it, because the logging
-  driver is asynchronous.
-
-## Debugging: looking inside Kafka
-
-Kafka ships command-line tools in `/opt/kafka/bin` inside the `kafka` container.
-
-List topics:
+## Looking inside Kafka
 
     docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
-
-Read a topic from the beginning (stops after 5 quiet seconds):
-
-    docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
-      --bootstrap-server localhost:9092 --topic <topic> --from-beginning --timeout-ms 5000
-
-Show consumer groups and how far each has read (its lag):
-
-    docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
-      --bootstrap-server localhost:9092 --describe --all-groups
+    docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups
 
 ## How this was built
 
