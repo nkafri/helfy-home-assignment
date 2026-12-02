@@ -72,13 +72,16 @@ prom_ok() { [[ "$(prom_counter delete)" == "$((base_d + 1))" ]]; }
 if retry 45 prom_ok; then pass "prometheus" "scraped the new delete count"; else fail "prometheus" "scrape did not reach the new value"; fi
 
 # 7. Grafana: the dashboard is provisioned and its pie query answers, as an anonymous viewer.
+# increase() needs two scrapes of a series, so on a fresh stack the pie can take ~30 s to answer.
+pie_ok() {
+  curl -s -H 'Content-Type: application/json' localhost:3000/api/ds/query -d \
+    '{"queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"sum by (operation) (increase(cdc_events_total{operation!=\"snapshot\"}[1h]))","instant":true}],"from":"now-1h","to":"now"}' | grep -q '"operation":"delete"'
+}
 code=$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/dashboards/uid/cdc-pipeline)
-pie=$(curl -s -H 'Content-Type: application/json' localhost:3000/api/ds/query -d \
-  '{"queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"sum by (operation) (increase(cdc_events_total{operation!=\"snapshot\"}[1h]))","instant":true}],"from":"now-1h","to":"now"}')
-if [[ "$code" == 200 && "$pie" == *'"operation":"delete"'* ]]; then
+if [[ "$code" == 200 ]] && retry 60 pie_ok; then
   pass "grafana" "dashboard provisioned, pie query answers"
 else
-  fail "grafana" "dashboard HTTP $code or pie query empty"
+  fail "grafana" "dashboard HTTP $code, or the pie query stayed empty"
 fi
 
 echo
