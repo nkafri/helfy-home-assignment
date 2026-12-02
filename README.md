@@ -81,10 +81,21 @@ The reasoning and the alternatives I considered are in
 - The pie comes from Prometheus samples, so it's a close estimate; Elasticsearch has the exact list.
 - Fluent Bit has no healthcheck, because its image has no shell to run one.
 
-## Looking inside Kafka
+## If a check fails
 
-    docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
-    docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups
+Each FAIL line in `verify.sh` names the layer to look at:
+
+| FAIL | Look at |
+|---|---|
+| services | `docker compose ps`, then `docker compose logs <service>` |
+| connect | `curl localhost:8083/connectors/mysql-cdc/status` (the `trace` field holds the error), `docker compose logs connector-init` |
+| kafka | `docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list` |
+| consumer | `docker compose logs consumer`, and its lag: `docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups` |
+| elasticsearch | `curl localhost:2020/api/v1/health` (Fluent Bit), `docker compose logs fluent-bit` |
+| prometheus | http://localhost:9090/targets: the consumer target should be UP |
+| grafana | on a stack less than a minute old, wait and run again: the pie needs two Prometheus scrapes |
+
+To stop everything: `docker compose down`. To also delete the data: `docker compose down -v`.
 
 ## How this was built
 
