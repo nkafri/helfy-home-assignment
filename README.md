@@ -12,8 +12,9 @@ from Elasticsearch and per-operation counts from Prometheus.
 healthy in about a minute. A load generator starts making changes 30 seconds later, so the
 dashboards fill on their own.
 
-Requirements: Docker with Compose, about 6 GB of free memory, and free host ports 3000, 3306,
-8083, 9090, 9200, 2020, 24224 and 65530.
+Requirements: Docker with Compose and about 6 GB of free memory. The host ports (3000, 3306,
+8083, 9090, 9200, 2020, 24224, 65530) are set in `.env`; if one is already in use on your
+machine, change it there.
 
 To start again from empty: `docker compose down -v`, then `docker-compose up`.
 

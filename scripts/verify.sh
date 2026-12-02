@@ -16,11 +16,11 @@ retry() { local deadline=$((SECONDS + $1)); shift; until "$@"; do ((SECONDS >= d
 # Prints -1 when the consumer cannot be reached, so the comparisons fail cleanly.
 counter() {
   local v
-  v=$(curl -s localhost:65530/metrics | grep "^cdc_events_total{table=\"customers\",operation=\"$1\"}" | awk '{print $2}')
+  v=$(curl -s localhost:${CONSUMER_METRICS_PORT:-65530}/metrics | grep "^cdc_events_total{table=\"customers\",operation=\"$1\"}" | awk '{print $2}')
   echo "${v:--1}"
 }
 prom_counter() {
-  curl -s localhost:9090/api/v1/query --data-urlencode \
+  curl -s localhost:${PROMETHEUS_PORT:-9090}/api/v1/query --data-urlencode \
     "query=cdc_events_total{table=\"customers\",operation=\"$1\"}" | sed -n 's/.*,"\([0-9.]*\)"\].*/\1/p'
 }
 
@@ -46,7 +46,7 @@ id=$(docker compose exec -T -e MYSQL_PWD="$MYSQL_PASSWORD" mysql mysql -N -u "$M
 if [[ "$id" =~ ^[0-9]+$ ]]; then pass "mysql" "inserted, updated, deleted customer $id"; else fail "mysql" "change failed: $id"; exit 1; fi
 
 # 2. Connect: the connector and its task are running.
-running=$(curl -s localhost:8083/connectors/mysql-cdc/status | grep -o '"state":"RUNNING"' | wc -l)
+running=$(curl -s localhost:${CONNECT_PORT:-8083}/connectors/mysql-cdc/status | grep -o '"state":"RUNNING"' | wc -l)
 if ((running == 2)); then pass "connect" "connector and task RUNNING"; else fail "connect" "connector or task not RUNNING"; fi
 
 # 3. Kafka: 3 change events plus the delete's tombstone, all keyed by the row id.
@@ -64,7 +64,7 @@ consumer_ok() { (($(counter insert) == base_i + 1 && $(counter update) == base_u
 if retry 30 consumer_ok; then pass "consumer" "insert, update, delete counters +1 each"; else fail "consumer" "counters did not move by exactly 1"; fi
 
 # 5. Elasticsearch: the three log lines were indexed.
-es_ok() { curl -s "localhost:9200/cdc-events/_count?q=table:customers%20AND%20key.id:$id" | grep -q '"count":3,'; }
+es_ok() { curl -s "localhost:${ELASTICSEARCH_PORT:-9200}/cdc-events/_count?q=table:customers%20AND%20key.id:$id" | grep -q '"count":3,'; }
 if retry 60 es_ok; then pass "elasticsearch" "3 log documents for id $id"; else fail "elasticsearch" "expected 3 documents for id $id"; fi
 
 # 6. Prometheus: a scrape picked up the new counter value.
@@ -74,10 +74,10 @@ if retry 45 prom_ok; then pass "prometheus" "scraped the new delete count"; else
 # 7. Grafana: the dashboard is provisioned and its pie query answers, as an anonymous viewer.
 # increase() needs two scrapes of a series, so on a fresh stack the pie can take ~30 s to answer.
 pie_ok() {
-  curl -s -H 'Content-Type: application/json' localhost:3000/api/ds/query -d \
+  curl -s -H 'Content-Type: application/json' localhost:${GRAFANA_PORT:-3000}/api/ds/query -d \
     '{"queries":[{"refId":"A","datasource":{"uid":"prometheus"},"expr":"sum by (operation) (increase(cdc_events_total{operation!=\"snapshot\"}[1h]))","instant":true}],"from":"now-1h","to":"now"}' | grep -q '"operation":"delete"'
 }
-code=$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/dashboards/uid/cdc-pipeline)
+code=$(curl -s -o /dev/null -w '%{http_code}' localhost:${GRAFANA_PORT:-3000}/api/dashboards/uid/cdc-pipeline)
 if [[ "$code" == 200 ]] && retry 60 pie_ok; then
   pass "grafana" "dashboard provisioned, pie query answers"
 else

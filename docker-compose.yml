@@ -11,7 +11,7 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
     ports:
-      - "3306:3306"
+      - "${MYSQL_PORT:-3306}:3306"
     volumes:
       - ./mysql/init:/docker-entrypoint-initdb.d:ro
       - mysql-data:/var/lib/mysql
@@ -68,7 +68,7 @@ services:
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
       DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
     ports:
-      - "8083:8083"
+      - "${CONNECT_PORT:-8083}:8083"
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8083/connectors > /dev/null"]
       interval: 10s
@@ -99,12 +99,12 @@ services:
       TOPIC_PATTERN: ^cdc\.shop\..*
       METRICS_PORT: 65530
     ports:
-      - "65530:65530"
+      - "${CONSUMER_METRICS_PORT:-65530}:65530"
     restart: on-failure
     logging:
       driver: fluentd
       options:
-        fluentd-address: localhost:24224
+        fluentd-address: localhost:${FLUENT_BIT_PORT:-24224}
         fluentd-async: "true"
         tag: consumer
     healthcheck:
@@ -120,7 +120,7 @@ services:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"
+      - "${PROMETHEUS_PORT:-9090}:9090"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
       interval: 10s
@@ -136,7 +136,7 @@ services:
     volumes:
       - es-data:/usr/share/elasticsearch/data
     ports:
-      - "9200:9200"
+      - "${ELASTICSEARCH_PORT:-9200}:9200"
     healthcheck:
       test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' > /dev/null"]
       interval: 10s
@@ -150,8 +150,8 @@ services:
     volumes:
       - ./fluent-bit/fluent-bit.yaml:/fluent-bit/etc/fluent-bit.yaml:ro
     ports:
-      - "24224:24224"
-      - "2020:2020"
+      - "${FLUENT_BIT_PORT:-24224}:24224"
+      - "${FLUENT_BIT_HEALTH_PORT:-2020}:2020"
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -168,7 +168,7 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
     ports:
-      - "3000:3000"
+      - "${GRAFANA_PORT:-3000}:3000"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
       interval: 10s
