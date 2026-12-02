@@ -75,10 +75,8 @@ Or insert 10,000 rows at once:
       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
       SELECT 1 + i % 3, 1 + i % 3, 1 FROM n;"
 
-What I measured on a laptop: with 20 generators (about 4 changes per second), the time from a
-MySQL commit to the consumer stayed around one second. The 10,000-row burst was fully counted and
-indexed in Elasticsearch within 4 seconds, with exactly 10,000 in both, and the consumer lag
-drained back to 0.
+Both were tested: the pipeline kept up with the spike, and every one of the 10,000 changes was
+counted and indexed, with nothing lost or duplicated.
 
 ## Decisions
 
