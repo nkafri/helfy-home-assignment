@@ -89,5 +89,4 @@ The reasoning and the alternatives I considered are in
 ## How this was built
 
 Built with AI assistance (Claude Code with GitHub Spec Kit). The design decisions and their
-reasoning are mine, recorded in `specs/001-cdc-pipeline/`; commits made with AI assistance are
-marked as such.
+reasoning are mine, recorded in `specs/001-cdc-pipeline/`.
