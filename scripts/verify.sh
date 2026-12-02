@@ -32,7 +32,10 @@ for s in mysql kafka connect consumer elasticsearch prometheus grafana; do
 done
 ((failures == 0)) && pass "services" "all healthchecks green"
 
-# 1. MySQL: one insert, update and delete as the default user.
+# 1. MySQL: one insert, update and delete as the default user. On a fresh stack, first wait
+# until the consumer has seen the customers table, so the baseline is a real number.
+seen_customers() { (($(counter snapshot) >= 0)); }
+retry 60 seen_customers || fail "consumer" "never saw the customers table"
 base_i=$(counter insert); base_u=$(counter update); base_d=$(counter delete)
 id=$(docker compose exec -T -e MYSQL_PWD="$MYSQL_PASSWORD" mysql mysql -N -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "
   INSERT INTO customers (name, email) VALUES ('Verify', CONCAT('verify-', UUID(), '@example.com'));
